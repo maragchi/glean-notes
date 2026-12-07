@@ -1,0 +1,29 @@
+# --- .NET 构建产物 ---
+bin/
+obj/
+publish/
+[Pp]ublish/
+*.user
+*.suo
+*.pdb
+
+# --- 前端依赖与构建缓存 ---
+web/node_modules/
+web/dist/
+.web-cache/
+
+# --- 日志 / 备份 / 诊断 ---
+*.log
+*.bak
+*.old
+
+# --- IDE / OS ---
+.vs/
+.idea/
+Thumbs.db
+Desktop.ini
+
+# --- 本机部署临时文件 ---
+deploy_wait.log
+.wv2data/
+deploy_wait.ps1

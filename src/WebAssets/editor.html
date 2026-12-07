@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>拾字 Glean</title>
+<style>
+  :root {
+    --bg: #F7F7F5;
+    --panel: #FFFFFF;
+    --line: #EAEAE4;
+    --ink: #1D1D1B;
+    --sub: #8C8C86;
+    --hover: #EFEFEC;
+    --active: #E7E7E2;
+    --accent: #2F6BFF;
+  }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* display:flex 的元素会盖掉 [hidden] 的默认 display:none，这里统一压住 */
+  [hidden] { display: none !important; }
+  .icon {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets", sans-serif;
+    font-size: 16px; line-height: 1;
+    display: inline-block; speak: none;
+  }
+  .icon-btn {
+    width: 32px; height: 32px; border: 0; border-radius: 8px;
+    background: transparent; color: #4A4A45; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:hover { background: var(--hover); }
+  .icon-btn:active { background: var(--active); }
+  /* 删除当前笔记：红字，悬停浅红底，别和旁边的「更多」「新建」混成一片 */
+  .icon-btn.danger { color: #C42B1C; }
+  .icon-btn.danger .icon { font-size: 17px; }
+  .icon-btn.danger:hover { background: #FBECEA; }
+  .icon-btn.danger:active { background: #F7DEDA; }
+
+  #app { display: flex; height: 100%; }
+
+  /* ---------------------------------------------------------------- 左侧栏 */
+  #side {
+    width: 238px; flex: 0 0 238px;
+    background: var(--bg);
+    border-right: 1px solid var(--line);
+    display: flex; flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    transition: margin-left .18s ease;
+  }
+  #side.collapsed { margin-left: -239px; }
+
+  /* 侧栏与正文之间的拖拽分隔条：平时看不见，鼠标移上去才出高亮竖线 */
+  #splitter {
+    flex: 0 0 7px; width: 7px; margin: 0 -3px 0 -4px;
+    cursor: col-resize; background: transparent;
+    position: relative; z-index: 6;
+  }
+  #splitter::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 3px;
+    width: 1px; background: transparent; transition: background .12s;
+  }
+  #splitter:hover::after, #splitter.dragging::after { background: var(--accent); }
+  #side.collapsed ~ #splitter { display: none; }
+  body.resizing { cursor: col-resize; user-select: none; }
+
+  .side-top {
+    height: 56px; padding: 0 12px 0 16px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 7px; }
+  .brand span.nm { font-size: 16px; font-weight: 600; letter-spacing: .2px; }
+  .brand span.tag {
+    font-size: 10px; color: var(--sub); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 4px; background: #FFFFFF;
+  }
+
+  .side-search { padding: 0 12px 6px; }
+  .side-search input {
+    width: 100%; box-sizing: border-box; height: 32px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: #FFFFFF; padding: 0 10px; font-size: 12.5px; color: var(--ink);
+    outline: none;
+  }
+  .side-search input:focus { border-color: #C9C9C2; }
+  .side-search[hidden] { display: none; }
+
+  .side-nav { padding: 2px 8px 6px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; height: 34px; padding: 0 10px; margin-bottom: 2px;
+    border: 0; border-radius: 8px; background: transparent;
+    font: 13px/1 inherit; font-family: inherit; color: #3C3C38; text-align: left;
+    cursor: pointer;
+  }
+  .nav-item span.ic { color: #6E6E68; width: 18px; text-align: center; }
+  .nav-item:hover { background: var(--hover); }
+  .nav-item:active { background: var(--active); }
+
+  .side-group {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 18px 6px; font-size: 11.5px; color: var(--sub);
+  }
+  .side-list {
+    flex: 1; min-height: 0; overflow: auto; padding: 0 8px 8px;
+  }
+  .side-list::-webkit-scrollbar { width: 6px; }
+  .side-list::-webkit-scrollbar-thumb { background: #D8D8D2; border-radius: 3px; }
+  .note-item {
+    display: flex; align-items: center; gap: 9px;
+    height: 34px; padding: 0 9px; border-radius: 8px;
+    font-size: 12.5px; color: #4A4A45; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .note-item span.ic { color: #8E8E88; font-size: 14px; flex: 0 0 auto; }
+  .note-item span.tx { overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0; }
+  .note-item:hover { background: var(--hover); }
+  .note-item.active { background: var(--active); color: var(--ink); }
+  /* 当前编辑器里正在显示的那篇：左侧一道蓝条 + 浅底 + 加粗 */
+  .note-item.current {
+    background: #EDF1FB;
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .note-item.current span.ic { color: var(--accent); }
+  .note-empty { padding: 14px 10px; font-size: 12px; color: var(--sub); }
+
+  /* ---- 置顶 / 归档 / 批量 ---- */
+  .side-group .grp-right { display: flex; align-items: center; gap: 6px; }
+  .grp-btn {
+    border: 0; background: transparent; color: var(--sub); cursor: pointer;
+    font: inherit; font-size: 11.5px; padding: 1px 5px; border-radius: 5px;
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+  .grp-btn:hover { background: var(--hover); color: var(--ink); }
+  .grp-btn.on { background: var(--active); color: var(--ink); }
+  .grp-btn .icon { font-size: 9px; }
+  .side-list.tight { flex: 0 0 auto; max-height: 40%; }
+  .side-list.archbox { flex: 0 0 auto; max-height: 32%; }
+
+  .note-item .acts { display: none; align-items: center; gap: 1px; flex: 0 0 auto; }
+  .note-item:hover .acts { display: flex; }
+  .note-item.pinned span.ic { color: #B8860B; }
+  .act-btn {
+    width: 21px; height: 21px; padding: 0; border: 0; border-radius: 5px;
+    background: transparent; color: #8E8E88; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .act-btn .icon { font-size: 12px; }
+  .act-btn:hover { background: #E1E1DA; color: var(--ink); }
+  .act-btn.pin-on { color: #B8860B; }
+
+  .note-check {
+    width: 13px; height: 13px; flex: 0 0 auto; position: relative;
+    border: 1.4px solid #C9C9C1; border-radius: 4px; background: #FFF;
+  }
+  .note-item.on { background: var(--active); }
+  .note-item.on .note-check { background: var(--accent); border-color: var(--accent); }
+  .note-item.on .note-check::after {
+    content: ''; position: absolute; left: 3px; top: 0.5px;
+    width: 4px; height: 7px; border: 1.6px solid #FFF; border-top: 0; border-left: 0;
+    transform: rotate(42deg);
+  }
+
+  .batch-bar {
+    position: absolute; left: 8px; right: 8px; bottom: 58px; z-index: 30;
+    background: #FFF; border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 20px rgba(30,42,56,.14);
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .batch-bar .bh {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; color: var(--sub); padding: 0 2px;
+  }
+  .batch-bar .bh .bx {
+    border: 0; background: transparent; color: var(--sub); font: inherit;
+    font-size: 11.5px; padding: 1px 5px; border-radius: 5px; cursor: pointer;
+  }
+  .batch-bar .bh .bx:hover { background: var(--hover); color: var(--ink); }
+  .batch-bar .ba { display: flex; flex-wrap: wrap; gap: 4px; }
+  .batch-bar .ba button {
+    flex: 1 1 auto; border: 0; background: var(--bg); color: #3C3C38;
+    font: inherit; font-size: 11.5px; padding: 5px 6px; border-radius: 6px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .batch-bar .ba button:hover { background: var(--hover); }
+  .batch-bar .ba button.danger { color: #B4372F; }
+  .batch-bar .ba button.danger:hover { background: #FBECEA; }
+
+  .note-menu {
+    position: fixed; z-index: 90; min-width: 118px; padding: 4px;
+    background: #FFF; border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 8px 22px rgba(30,42,56,.16);
+  }
+  .nm-item {
+    display: block; width: 100%; text-align: left;
+    border: 0; background: transparent; color: var(--ink);
+    font: inherit; font-size: 12px; padding: 6px 9px; border-radius: 6px; cursor: pointer;
+  }
+  .nm-item:hover { background: var(--hover); }
+  .nm-item.danger { color: #B4372F; }
+  .nm-item.danger:hover { background: #FBECEA; }
+
+  .side-foot {
+    border-top: 1px solid var(--line);
+    padding: 10px 8px 10px 12px;
+    display: flex; align-items: center; gap: 9px;
+  }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex: 0 0 auto;
+    background: #DCDCEF; color: #35358A;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 600;
+  }
+  .who { flex: 1; min-width: 0; }
+  .who b { display: block; font-size: 12.5px; font-weight: 500; }
+  .who i {
+    display: block; font-size: 11px; font-style: normal; color: var(--sub);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ---------------------------------------------------------------- 主区 */
+  #main {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+    background: var(--panel);
+  }
+  #topbar {
+    height: 56px; flex: 0 0 56px; gap: 6px;
+    display: flex; align-items: center; padding: 0 12px;
+    border-bottom: 1px solid #F1F1EC;
+  }
+  .tb-l, .tb-r { display: flex; align-items: center; gap: 2px; }
+  .tb-c { flex: 1; min-width: 0; text-align: center; padding: 0 10px; }
+  #tb-title {
+    font-size: 14.5px; font-weight: 500; letter-spacing: .2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #tb-sub {
+    font-size: 11px; color: var(--sub); margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #btn-new-tab { color: var(--accent); font-weight: 600; }
+  #btn-new-tab:hover { background: #EAF0FF; }
+
+  /* 标签胶囊条 */
+  #tabstrip {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+    padding: 6px 12px 8px; overflow-x: auto; border-bottom: 1px solid #F5F5F1;
+  }
+  #tabstrip::-webkit-scrollbar { height: 0; }
+  .tab-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 8px 0 10px; border-radius: 13px;
+    background: #F3F3EF; color: #55554F; font-size: 12px;
+    white-space: nowrap; cursor: pointer; border: 1px solid transparent;
+  }
+  .tab-pill:hover { background: #ECECE7; }
+  .tab-pill.active {
+    background: #FFFFFF; color: var(--ink); border-color: #D9D9D2;
+    box-shadow: 0 1px 2px rgba(0,0,0,.04);
+  }
+  .tab-pill .dot { width: 5px; height: 5px; border-radius: 50%; background: #C9A227; }
+  .tab-pill .tx {
+    max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tab-pill .x {
+    width: 15px; height: 15px; border-radius: 50%; border: 0; padding: 0;
+    background: transparent; color: #9A9A94; font-size: 11px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .tab-pill .x:hover { background: #E3E3DE; color: #333; }
+
+  #stage {
+    position: relative; flex: 1; min-height: 0; overflow: hidden;
+    background: var(--panel);
+  }
+  #wrap {
+    transform-origin: top left;
+    width: 100%; height: 100%;
+    will-change: transform;
+  }
+  #editor { height: 100%; }
+
+  /* 正文滚动条：做细，平时浅灰细条，鼠标压上去才变深 */
+  #editor .cm-scroller::-webkit-scrollbar { width: 10px; height: 10px; }
+  #editor .cm-scroller::-webkit-scrollbar-track { background: transparent; }
+  #editor .cm-scroller::-webkit-scrollbar-thumb {
+    background: #D6D6D0;
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 6px;
+    min-height: 36px;
+  }
+  #editor .cm-scroller::-webkit-scrollbar-thumb:hover {
+    background: #B8B8B2;
+    background-clip: padding-box;
+  }
+  #editor .cm-scroller::-webkit-scrollbar-corner { background: transparent; }
+
+  /* 查找替换面板（Ctrl+F）：浮在正文右上角的一条 */
+  #editor .cm-panels { background: transparent; border: 0; }
+  #editor .cm-panels-top {
+    position: absolute; top: 0; left: 0; right: 0;
+    z-index: 30; padding: 10px 18px 0 18px;
+    pointer-events: none;
+  }
+  #editor .fb {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    margin-left: auto;
+    max-width: 100%; box-sizing: border-box;
+    pointer-events: auto;
+    padding: 6px 8px;
+    background: #FFFFFF; border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .10);
+    font-size: 12px; color: var(--ink);
+    white-space: nowrap;
+  }
+  #editor .fb .fb-in {
+    flex: 1 1 110px; min-width: 78px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: #FFFFFF; padding: 4px 7px; font-size: 12px; color: var(--ink);
+    outline: none; font-family: inherit;
+  }
+  #editor .fb .fb-rep { flex: 1 1 92px; }
+  #editor .fb .fb-in:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47,107,255,.12); }
+  #editor .fb .fb-num { min-width: 34px; font-size: 11.5px; color: var(--sub); text-align: right; }
+  #editor .fb .fb-num.fb-none { color: #C0392B; }
+  #editor .fb .fb-btn {
+    border: 1px solid var(--line); background: #F4F4F1; border-radius: 6px;
+    min-width: 26px; height: 24px; padding: 0 7px;
+    font-size: 12px; color: var(--ink); cursor: pointer; font-family: inherit;
+  }
+  #editor .fb .fb-btn:hover { background: var(--hover); }
+  #editor .fb .fb-btn:active { background: var(--active); }
+  #editor .fb .fb-close { border: 0; background: transparent; color: var(--sub); font-size: 15px; padding: 0 3px; }
+  #editor .fb .fb-close:hover { background: var(--hover); color: var(--ink); }
+  #editor .fb .fb-sep { width: 1px; height: 16px; background: var(--line); margin: 0 2px; }
+  #editor .cm-searchMatch { background: rgba(255, 212, 76, .38); border-radius: 2px; }
+  #editor .cm-searchMatch-selected { background: rgba(255, 176, 46, .75); }
+  /* 侧栏搜索点进来时的命中词标黄 */
+  #editor .cm-kw-hit {
+    background: rgba(255, 214, 79, .42);
+    box-shadow: inset 0 -2px 0 rgba(245, 178, 20, .55);
+    border-radius: 2px;
+  }
+
+  /* [[笔记]] 链接 */
+  #editor .cm-note-link {
+    color: #2F6BFF; cursor: pointer;
+    border-bottom: 1px solid rgba(47, 107, 255, .35);
+  }
+  #editor .cm-note-link:hover { background: rgba(47, 107, 255, .08); border-bottom-color: #2F6BFF; }
+
+  /* [[ 候选框 */
+  .wiki-pop {
+    position: fixed; z-index: 999;
+    min-width: 180px; max-width: 320px;
+    padding: 4px;
+    background: #FFFFFF; border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .12);
+    font-size: 12.5px; color: var(--ink);
+  }
+  .wiki-item {
+    padding: 5px 8px; border-radius: 6px; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .wiki-item.on, .wiki-item:hover { background: var(--active); }
+
+  /* ---------------------------------------------------------------- 底部快速记录 */
+  /* 反向链接条：贴着底栏上面，一行 chips */
+  #backlinks {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 26px 0;
+    overflow: hidden;
+  }
+  #backlinks[hidden] { display: none; }
+  .bk-head {
+    flex: 0 0 auto;
+    font: 12px/20px "Microsoft YaHei", sans-serif;
+    color: #8A8A82;
+  }
+  .bk-head b { font-weight: 600; color: #5B5B54; }
+  .bk-list {
+    display: flex; align-items: center; gap: 6px;
+    overflow-x: auto; scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .bk-list::-webkit-scrollbar { display: none; }
+  .bk-chip {
+    flex: 0 0 auto;
+    max-width: 240px;
+    padding: 2px 9px;
+    border: 1px solid #E2E2DA;
+    border-radius: 11px;
+    background: #FBFBFA;
+    font: 12px/18px "Microsoft YaHei", sans-serif;
+    color: #5B5B54;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .bk-chip:hover { border-color: #C9D6FF; background: #F2F6FF; color: #2F6BFF; }
+  .bk-chip i { font-style: normal; color: #A2A29A; margin-left: 4px; }
+
+  #dock { flex: 0 0 auto; padding: 8px 16px 14px; }
+  .dock-box {
+    max-width: 980px; margin: 0 auto;
+    border: 1px solid #E4E4DD; border-radius: 16px;
+    background: #FBFBFA;
+    padding: 10px 12px 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.03);
+  }
+  .dock-box:focus-within { border-color: #C7C7BE; background: #FFFFFF; }
+  #quick {
+    width: 100%; border: 0; outline: none; background: transparent;
+    font: 13px/1.6 inherit; font-family: inherit; color: var(--ink);
+    padding: 2px 2px 6px;
+  }
+  .dock-tools {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .d-tool {
+    width: 26px; height: 26px; border-radius: 7px; border: 0;
+    background: #F0F0EC; color: #4A4A45; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+  .d-tool:hover { background: #E5E5E0; }
+  .d-chip {
+    height: 26px; padding: 0 9px; border-radius: 7px; background: #F0F0EC;
+    color: #5A5A54; font-size: 11.5px; display: inline-flex; align-items: center;
+    gap: 5px; cursor: default; white-space: nowrap;
+  }
+  .d-chip.point { cursor: pointer; }
+  .d-chip.point:hover { background: #E5E5E0; }
+  .d-spacer { flex: 1; }
+
+  /* 彩虹按行：七色循环，行号决定颜色 */
+  .rb0 { color: #E53935 !important; }
+  .rb1 { color: #FB8C00 !important; }
+  .rb2 { color: #C9A227 !important; }
+  .rb3 { color: #43A047 !important; }
+  .rb4 { color: #00ACC1 !important; }
+  .rb5 { color: #1E88E5 !important; }
+  .rb6 { color: #8E24AA !important; }
+
+  /* 行尾打钩：鼠标停的那一行右侧冒圆圈勾，点一下给这行写上「√」 */
+  .cm-line { position: relative; }
+  .cm-tick {
+    position: absolute;
+    right: -26px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid #C6C6C0;
+    border-radius: 50%;
+    background: #FFFFFF;
+    color: #B4B4AE;
+    font: 600 12px/16px "Segoe UI", sans-serif;
+    text-align: center;
+    cursor: pointer;
+    opacity: .55;
+    transition: opacity .12s, color .12s, border-color .12s, background .12s;
+  }
+  .cm-tick:hover { opacity: 1; color: #2E9E4F; border-color: #2E9E4F; }
+  .cm-tick.on { opacity: 1; color: #FFFFFF; background: #2E9E4F; border-color: #2E9E4F; }
+  .cm-tick-mark { color: #2E9E4F !important; font-weight: 600; }
+  /* ✅ 自带颜色，只把字号收一点，免得比正文大出一圈 */
+  .cm-tick-emoji { font-size: .82em; }
+
+  /* 正文图片 */
+  /* 有图片的行：源码压平藏起来，只留图片。光标进这一行时这个 class 会被撤掉 */
+  .cm-img-src {
+    font-size: 0 !important;
+    line-height: 0 !important;
+    height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    color: transparent !important;
+  }
+  .cm-image-wrap {
+    position: relative;
+    padding: 6px 0 10px 0;
+    line-height: 0;
+    /* 每个图片块自己一个渲染层：100% 缩放下整页不重画时，新建的图片也必须能画出来 */
+    transform: translateZ(0);
+    will-change: transform;
+  }
+  .cm-image-wrap img {
+    display: block;
+    /* 一律跟正文同宽：wrap 宽是 (100/zoom)%，再被 scale(zoom) 拉回，
+       所以不管缩放多少，图片的视觉宽度都等于正文宽度 */
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+    cursor: zoom-in;
+  }
+  /* 右上角删除按钮：鼠标移到图片块上才浮现 */
+  .cm-image-del {
+    position: absolute;
+    top: 14px;
+    right: 10px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .45);
+    color: #fff;
+    font: 600 17px/26px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .12s ease, background-color .12s ease;
+    z-index: 3;
+  }
+  .cm-image-wrap:hover .cm-image-del { opacity: 1; }
+  .cm-image-del:hover { background: #C42B1C; }
+  /* 图片右上角的「复制」：复制图片本体到剪贴板 */
+  .cm-image-copy {
+    position: absolute;
+    top: 14px;
+    right: 44px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 13px;
+    background: rgba(0, 0, 0, .45);
+    color: #fff;
+    font: 12px/26px "Microsoft YaHei", sans-serif;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .12s ease, background-color .12s ease;
+    z-index: 3;
+    user-select: none;
+  }
+  .cm-image-wrap:hover .cm-image-copy { opacity: 1; }
+  .cm-image-copy:hover { background: #2F6BFF; }
+  /* 图片右上角的「另存为」：把图片文件复制到用户选的目录 */
+  .cm-image-save {
+    position: absolute;
+    top: 14px;
+    right: 96px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 13px;
+    background: rgba(0, 0, 0, .45);
+    color: #fff;
+    font: 12px/26px "Microsoft YaHei", sans-serif;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .12s ease, background-color .12s ease;
+    user-select: none;
+    white-space: nowrap;
+    z-index: 3;
+  }
+  .cm-image-wrap:hover .cm-image-save { opacity: 1; }
+  .cm-image-save:hover { background: #2F6BFF; }
+  /* 图片块被选中：源码行被藏起来了，靠这圈蓝框告诉用户"选上了" */
+  .cm-image-wrap.is-selected {
+    outline: 2px solid #2F6BFF;
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  .cm-image-wrap.is-selected::after {
+    content: "已选中";
+    position: absolute;
+    top: 14px;
+    left: 8px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 10px;
+    background: #2F6BFF;
+    color: #fff;
+    font: 11px/20px "Microsoft YaHei", sans-serif;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .cm-image-missing {
+    font: 13px/1.6 "Microsoft YaHei", sans-serif;
+    color: #999;
+    background: #ECECEA;
+    border: 1px dashed #CCC;
+    padding: 8px 10px;
+    border-radius: 4px;
+    display: inline-block;
+  }
+
+  #hud {
+    position: fixed; right: 10px; bottom: 10px;
+    font: 12px/1.4 "Microsoft YaHei", sans-serif;
+    color: #888; background: rgba(255,255,255,.85);
+    padding: 2px 8px; border-radius: 4px;
+    pointer-events: none; display: none;
+  }
+  /* 粘贴图片时立刻出现的提示，避免"按了没反应"的错觉 */
+  #paste-tip {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    border-radius: 14px;
+    background: rgba(20, 20, 20, .78);
+    color: #fff;
+    font: 13px/1.5 "Microsoft YaHei", sans-serif;
+    z-index: 60;
+    pointer-events: none;
+  }
+
+  /* 荧光笔标记：五色半透明底，压在文字下面（彩虹的文字颜色照旧） */
+  .mk0 { background: rgba(255, 214, 0, .55); }
+  .mk1 { background: rgba(76, 175, 80, .48); }
+  .mk2 { background: rgba(255, 64, 129, .42); }
+  .mk3 { background: rgba(41, 182, 246, .50); }
+  .mk4 { background: rgba(171, 71, 188, .42); }
+
+  /* 选中文字后右键弹的菜单：标记五色 + 清除 + 剪切/复制/粘贴（原生 WinForms 菜单会弹这个） */
+  #mk-menu {
+    position: fixed; z-index: 9100; min-width: 196px;
+    background: #FFFFFF; border: 1px solid #D9D9D4; border-radius: 8px;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .18);
+    padding: 6px;
+    font: 13px/1.45 "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+    color: #222;
+    user-select: none;
+  }
+  #mk-menu[hidden] { display: none; }
+  /* 有显式 display 的子元素会被 [hidden] 覆盖，这里统一压住 */
+  #mk-menu [hidden] { display: none !important; }
+  #mk-menu .mk-head { padding: 4px 8px 2px; color: #8A8A84; font-size: 12px; }
+  #mk-menu .mk-swatches { display: flex; gap: 9px; padding: 4px 8px 9px; }
+  #mk-menu .mk-sw {
+    width: 27px; height: 21px; padding: 0; border-radius: 4px; cursor: pointer;
+    border: 1px solid rgba(0, 0, 0, .14);
+  }
+  #mk-menu .mk-sw:hover { outline: 2px solid #333; outline-offset: 1px; }
+  #mk-menu .mk-item {
+    display: block; width: 100%; text-align: left;
+    background: none; border: 0; padding: 6px 10px; border-radius: 5px;
+    font: inherit; color: inherit; cursor: pointer;
+  }
+  #mk-menu .mk-item:hover { background: #F1F1EC; }
+  #mk-menu .mk-sep { height: 1px; background: #ECECE6; margin: 4px 2px; }
+
+  /* 点图放大：盖在整页之上，不受正文缩放影响 */
+  #lightbox {
+    position: fixed; inset: 0; z-index: 9000;
+    background: rgba(14, 14, 14, .94);
+    display: flex; align-items: center; justify-content: center;
+    cursor: grab;
+  }
+  #lightbox[hidden] { display: none; }
+  #lb-img {
+    display: block; max-width: none; max-height: none;
+    transform-origin: center center;
+    user-select: none;
+  }
+  #lb-tip {
+    position: absolute; left: 0; right: 0; bottom: 12px;
+    text-align: center; pointer-events: none;
+    font: 12px/1.6 "Microsoft YaHei", sans-serif;
+    color: rgba(255, 255, 255, .5);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="side-top">
+      <div class="brand"><span class="nm">拾字</span><span class="tag">Glean</span></div>
+      <button class="icon-btn" id="btn-side-search" title="搜索笔记"><span class="icon">&#xE721;</span></button>
+    </div>
+    <div class="side-search" id="side-search" hidden>
+      <input id="side-kw" placeholder="搜索笔记名称…" autocomplete="off">
+    </div>
+    <nav class="side-nav">
+      <button class="nav-item" data-nav="new"><span class="ic icon">&#xE70F;</span>新建笔记</button>
+      <button class="nav-item" data-nav="list"><span class="ic icon">&#xE8A5;</span>笔记列表</button>
+      <button class="nav-item" data-nav="recent"><span class="ic icon">&#xE81C;</span>最近打开</button>
+      <button class="nav-item" data-nav="insert"><span class="ic icon">&#xEB9F;</span>插入图片</button>
+      <button class="nav-item" data-nav="font"><span class="ic icon">&#xE8D2;</span>字体设置</button>
+      <button class="nav-item" data-nav="help"><span class="ic icon">&#xE897;</span>使用帮助</button>
+    </nav>
+    <div class="side-group" id="grp-pin" hidden>
+      <span>置顶</span><span id="pin-count">0</span>
+    </div>
+    <div class="side-list tight" id="pin-list" hidden></div>
+
+    <div class="side-group">
+      <span>最近</span>
+      <span class="grp-right">
+        <span id="side-count">0</span>
+        <button class="grp-btn" id="btn-batch" type="button" title="批量选择笔记">批量</button>
+      </span>
+    </div>
+    <div class="side-list" id="side-list"></div>
+
+    <div class="side-group" id="grp-arch" hidden>
+      <button class="grp-btn" id="btn-arch" type="button" title="展开/收起归档">
+        <span class="icon" id="arch-cv">&#xE76C;</span>归档
+      </button>
+      <span id="arch-count">0</span>
+    </div>
+    <div class="side-list archbox" id="arch-list" hidden></div>
+
+    <div class="batch-bar" id="batch-bar" hidden>
+      <div class="bh"><span id="batch-n">选择要处理的笔记</span>
+        <button class="bx" type="button" data-batch="cancel">取消</button>
+      </div>
+      <div class="ba">
+        <button type="button" data-batch="pin">置顶</button>
+        <button type="button" data-batch="unpin">取消置顶</button>
+        <button type="button" data-batch="archive">归档</button>
+        <button type="button" data-batch="delete" class="danger">删除</button>
+      </div>
+    </div>
+    <div class="side-foot">
+      <div class="avatar" id="side-av">L</div>
+      <div class="who"><b>本地笔记</b><i id="side-dir">坚果云</i></div>
+      <button class="icon-btn" id="btn-side-set" title="设置"><span class="icon">&#xE713;</span></button>
+    </div>
+  </aside>
+
+  <div id="splitter" title="拖动调整侧栏宽度，双击恢复默认"></div>
+
+  <section id="main">
+    <header id="topbar">
+      <div class="tb-l">
+        <button class="icon-btn" id="btn-collapse" title="收起/展开侧栏"><span class="icon">&#xE700;</span></button>
+        <button class="icon-btn" id="btn-new-note" title="新建笔记"><span class="icon">&#xE70F;</span></button>
+      </div>
+      <div class="tb-c">
+        <div id="tb-title">未命名</div>
+        <div id="tb-sub">0 字符 · 0 行</div>
+      </div>
+      <div class="tb-r">
+        <button class="icon-btn danger" id="btn-del-note" title="删除当前笔记（放进回收站）"><span class="icon">&#xE74D;</span></button>
+        <button class="icon-btn" id="btn-more" title="更多"><span class="icon">&#xE712;</span></button>
+        <button class="icon-btn" id="btn-new-tab" title="新建标签"><span class="icon">&#xE710;</span></button>
+      </div>
+    </header>
+
+    <div id="tabstrip"></div>
+
+    <div id="stage"><div id="wrap"><div id="editor"></div></div></div>
+
+    <div id="backlinks" hidden>
+      <span class="bk-head">被引用 <b id="bk-count">0</b></span>
+      <div class="bk-list" id="bk-list"></div>
+    </div>
+
+    <div id="dock">
+      <div class="dock-box">
+        <input id="quick" placeholder="快速记录…  回车插入正文末尾" autocomplete="off">
+        <div class="dock-tools">
+          <button class="d-tool" id="dock-img" title="插入图片"><span class="icon">&#xE710;</span></button>
+          <span class="d-chip point" id="chip-dir">本地笔记</span>
+          <span class="d-chip point" id="chip-tabs">1 个标签</span>
+          <span class="d-chip" id="chip-save">已保存</span>
+          <span class="d-chip point" id="chip-font">字体</span>
+          <span class="d-spacer"></span>
+          <span class="d-chip point" id="chip-zoom">100%</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="hud"></div>
+<div id="mk-menu" hidden>
+  <div class="mk-head" data-markonly>标记</div>
+  <div class="mk-swatches" data-markonly>
+    <button class="mk-sw" data-c="0" title="黄色" style="background:#FFD600"></button>
+    <button class="mk-sw" data-c="1" title="绿色" style="background:#4CAF50"></button>
+    <button class="mk-sw" data-c="2" title="粉色" style="background:#FF4081"></button>
+    <button class="mk-sw" data-c="3" title="蓝色" style="background:#29B6F6"></button>
+    <button class="mk-sw" data-c="4" title="紫色" style="background:#AB47BC"></button>
+  </div>
+  <button class="mk-item" data-act="clear" data-markonly>清除标记</button>
+  <button class="mk-item" data-act="clearAll" data-markonly>清除全部标记</button>
+  <div class="mk-sep" data-markonly></div>
+  <button class="mk-item" data-act="fold" data-markonly>折叠选定文本</button>
+  <button class="mk-item" data-act="unfold">展开光标处折叠</button>
+  <button class="mk-item" data-act="unfoldAll">展开全部折叠</button>
+  <div class="mk-sep"></div>
+  <button class="mk-item" data-act="number">加序号 1. 2. 3.</button>
+  <button class="mk-item" data-act="unnumber">取消序号</button>
+  <div class="mk-sep" data-imgsep></div>
+  <button class="mk-item" data-act="cut" data-imgtoggle>剪切</button>
+  <button class="mk-item" data-act="copy" data-imgtoggle>复制</button>
+  <button class="mk-item" data-act="paste">粘贴</button>
+  <button class="mk-item" data-act="selectAll">全选</button>
+</div>
+<div id="lightbox" hidden>
+  <img id="lb-img" alt="">
+  <div id="lb-tip">滚轮缩放 · 拖动平移 · 双击切回原始大小 · 点击空白或 Esc 关闭</div>
+</div>
+<script>
+  // JS 出错时把消息送回宿主，便于在 .log 里看到，而不是静默白屏
+  window.onerror = function (msg, src, line, col, err) {
+    try {
+      window.chrome.webview.postMessage({
+        type: 'jsError',
+        msg: String(msg) + ' @' + String(src) + ':' + line,
+        stack: err && err.stack ? String(err.stack) : ''
+      });
+    } catch (e) { }
+  };
+</script>
+<script src="./bundle.js"></script>
+</body>
+</html>
