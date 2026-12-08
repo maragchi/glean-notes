@@ -18,12 +18,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3351.48" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="10.0.11" />
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="src\WebAssets\**"
-             Link="webassets\%(RecursiveDir)%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="src\WebAssets\**" Link="webassets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

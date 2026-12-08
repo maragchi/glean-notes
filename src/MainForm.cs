@@ -1873,7 +1873,7 @@ public sealed class MainForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Filter = "笔记文件|*.md;*.markdown;*.mdown;*.mkd;*.txt|所有文件|*.*",
+            Filter = "笔记文件|*.md;*.markdown;*.mdown;*.mkd;*.txt|电子书 / PDF|*.epub;*.pdf|所有文件|*.*",
             Multiselect = false
         };
         var dir = _settings.NotesDirectory ?? (Path.GetDirectoryName(_filePath) ?? "");
@@ -2014,6 +2014,24 @@ public sealed class MainForm : Form
             return;
         }
 
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+
+        // MOBI / AZW3（KF8）纯 .NET 解析成本高，本轮先不接；提示转 EPUB。
+        if (ext is ".mobi" or ".azw3" or ".azw" or ".kf8")
+        {
+            MessageBox.Show(this,
+                "暂不支持 MOBI / AZW3 导入。可先用 Calibre 把它转成 EPUB，再打开。",
+                "拾字", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        // EPUB / PDF：抽成纯文本，落一篇新笔记再打开。
+        if (ext is ".epub" or ".pdf")
+        {
+            ImportEbook(path);
+            return;
+        }
+
         // 这篇已经开着，直接切过去，不重复建标签
         foreach (var t in _tabs)
         {
@@ -2057,6 +2075,36 @@ public sealed class MainForm : Form
 
         SendOpenTab(tab.Id, content.Text, path);
         ActivateTab(tab.Id, silent: true);
+    }
+
+    /// <summary>把 EPUB / PDF 抽成纯文本，在笔记目录落一篇新笔记并打开。</summary>
+    private void ImportEbook(string sourcePath)
+    {
+        try
+        {
+            var ext = Path.GetExtension(sourcePath).ToLowerInvariant();
+            EbookImport import = ext == ".epub"
+                ? EpubImporter.Import(sourcePath)
+                : PdfImporter.Import(sourcePath);
+
+            var dir = NotesDir();
+            Directory.CreateDirectory(dir);
+
+            var baseName = AutoFileName(string.IsNullOrWhiteSpace(import.Title)
+                ? Path.GetFileNameWithoutExtension(sourcePath) : import.Title);
+            var notePath = UniqueNotesPath(dir, baseName);
+
+            var header = import.Title + "\n（导入自 " + Path.GetFileName(sourcePath) + "）\n\n";
+            File.WriteAllText(notePath, header + import.Text, new UTF8Encoding(false));
+            Log($"电子书导入: {sourcePath} -> {notePath}（{import.Text.Length} 字）");
+            OpenFile(notePath, navigateFirst: true);
+        }
+        catch (Exception ex)
+        {
+            Log("电子书导入失败: " + ex.Message);
+            MessageBox.Show(this, "导入失败：" + ex.Message, "拾字",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private static string WeekCn()
