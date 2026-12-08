@@ -288,6 +288,20 @@ public sealed class MainForm : Form
         };
         view.DropDownItems.Add(maxWidth);
 
+        view.DropDownItems.Add(MenuItem("背景色(&C)…", Keys.None, ShowBackgroundDialog));
+
+        var zebra = new ToolStripMenuItem("行条纹(&Z)")
+        {
+            CheckOnClick = true,
+            Checked = _settings.ZebraLines
+        };
+        zebra.CheckedChanged += (_, _) =>
+        {
+            _settings.ZebraLines = zebra.Checked;
+            PushSettings();
+        };
+        view.DropDownItems.Add(zebra);
+
         var help = new ToolStripMenuItem("帮助(&H)");
         help.DropDownItems.Add(MenuItem("关于(&A)", Keys.None, ShowAbout));
 
@@ -337,6 +351,29 @@ public sealed class MainForm : Form
         if (!string.IsNullOrWhiteSpace(familyName))
             _settings.FontFamily = "\"" + familyName + "\", \"Microsoft YaHei UI\", sans-serif";
     }
+
+    /// <summary>弹出取色器，改应用背景色。</summary>
+    private void ShowBackgroundDialog()
+    {
+        using var dlg = new ColorDialog
+        {
+            FullOpen = false,
+            Color = ParseHexColor(_settings.BackgroundColor)
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        _settings.BackgroundColor = ColorToHex(dlg.Color);
+        PushSettings();
+        SaveWindowState();
+    }
+
+    private static Color ParseHexColor(string? hex)
+    {
+        try { return ColorTranslator.FromHtml(hex ?? "#F2F2F0"); }
+        catch { return Color.FromArgb(0xF2, 0xF2, 0xF0); }
+    }
+
+    private static string ColorToHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     /// <summary>设置里存的是 CSS 字体栈，取第一个族名给 FontDialog 当初始值。</summary>
     private static string PrimaryFontName(string family)
@@ -771,6 +808,14 @@ public sealed class MainForm : Form
                             }
                         if (!string.IsNullOrEmpty(op) && paths.Count > 0)
                             BeginInvoke(new Action(() => RunNoteAction(op!, paths)));
+                    }
+                    break;
+
+                case "renameNote":
+                    {
+                        var p = root.TryGetProperty("path", out var pt) ? pt.GetString() : null;
+                        if (!string.IsNullOrEmpty(p))
+                            BeginInvoke(new Action(() => RenameNote(p!)));
                     }
                     break;
 
@@ -1386,6 +1431,95 @@ public sealed class MainForm : Form
         }
     }
 
+    /// <summary>侧栏菜单「重命名」：改名不改目录，保留原扩展名；打开中的标签同步到新路径。</summary>
+    private void RenameNote(string path)
+    {
+        if (!File.Exists(path)) return;
+
+        var open = _tabs
+            .Where(t => t.FilePath is not null &&
+                        string.Equals(t.FilePath, path, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var dirty = open.Where(t => t.Dirty).ToList();
+        if (dirty.Count > 0)
+        {
+            var msg = $"「{Path.GetFileName(path)}」还有没保存的改动，先保存吗？";
+            var r = MessageBox.Show(this, msg, "拾字", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) return;
+            if (r == DialogResult.Yes)
+                foreach (var t in dirty)
+                {
+                    ActivateTab(t.Id, silent: true);
+                    if (!SaveActiveTab()) return;
+                }
+        }
+
+        var name = ShowInputDialog("重命名笔记", "新的笔记名称：", Path.GetFileNameWithoutExtension(path));
+        if (string.IsNullOrEmpty(name)) return;
+        name = SanitizeFileName(name);
+        if (name.Length == 0) return;
+
+        var dir = Path.GetDirectoryName(path)!;
+        var ext = Path.GetExtension(path);
+        var target = UniquePath(dir, name + ext);
+
+        try
+        {
+            File.Move(path, target);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "重命名失败：" + ex.Message, "拾字", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        // 置顶记录里的旧路径换新
+        for (var i = 0; i < PinnedNotes.Count; i++)
+            if (string.Equals(PinnedNotes[i], path, StringComparison.OrdinalIgnoreCase))
+                PinnedNotes[i] = target;
+        SettingsService.Save(_settings);
+
+        // 打开中的标签继续写新路径
+        foreach (var t in open) t.FilePath = target;
+        if (string.Equals(_filePath, path, StringComparison.OrdinalIgnoreCase)) _filePath = target;
+
+        SendNoteList();
+    }
+
+    /// <summary>极简输入框：返回填的内容；取消返回 null。</summary>
+    private string? ShowInputDialog(string title, string label, string defaultValue)
+    {
+        using var form = new Form
+        {
+            Text = title,
+            Width = 380,
+            Height = 150,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+        var lbl = new Label { Left = 12, Top = 12, Width = 340, Text = label };
+        var box = new TextBox { Left = 12, Top = 38, Width = 340, Text = defaultValue };
+        var ok = new Button { Text = "确定", DialogResult = DialogResult.OK, Left = 202, Top = 74, Width = 75 };
+        var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Left = 283, Top = 74, Width = 75 };
+        form.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
+        form.AcceptButton = ok;
+        form.CancelButton = cancel;
+        if (form.ShowDialog(this) != DialogResult.OK) return null;
+        return box.Text.Trim();
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        var sb = new StringBuilder();
+        foreach (var ch in name.Trim())
+            sb.Append(Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch);
+        return sb.ToString().Trim('.', ' ');
+    }
+
     /// <summary>顶栏的垃圾桶：删掉当前这篇笔记，走回收站；没存过盘的新笔记只关标签。</summary>
     private void DeleteActiveNote()
     {
@@ -1849,6 +1983,7 @@ public sealed class MainForm : Form
         ["background"] = _settings.BackgroundColor,
         ["foreground"] = _settings.ForegroundColor,
         ["rainbow"] = _settings.RainbowMode,
+        ["zebra"] = _settings.ZebraLines,
         ["contentMaxWidth"] = _settings.ContentMaxWidth,
         // 自定义字体文件：有值就让前端用 @font-face 直接加载这个文件，
         // 不再靠字体名匹配（用户字体目录里的字体 Chromium 往往认不出来）

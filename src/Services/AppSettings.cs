@@ -23,6 +23,8 @@ public sealed class AppSettings
     public string BackgroundColor { get; set; } = "#F2F2F0";
     public string ForegroundColor { get; set; } = "#333333";
     public bool RainbowMode { get; set; } = true;
+    /// <summary>正文行是否启用斑马纹（交替行浅底，便于分行）。</summary>
+    public bool ZebraLines { get; set; } = false;
     /// <summary>正文是否居中限宽（像文档页那样两侧留白）。关掉就铺满窗口。</summary>
     public bool ContentMaxWidth { get; set; } = true;
     public int ZoomPercent { get; set; } = 100;

@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS = {
   background: '#F2F2F0',
   foreground: '#333333',
   rainbow: true,
+  zebra: false,
   contentMaxWidth: true
 };
 
@@ -1135,10 +1136,10 @@ function ensureCustomFont() {
 }
 
 function makeTheme() {
-  return EditorView.theme({
+  const spec = {
     '&': {
       height: '100%',
-      backgroundColor: '#FFFFFF',
+      backgroundColor: settings.background || '#FFFFFF',
       color: settings.foreground
     },
     '.cm-gutters': {
@@ -1162,7 +1163,8 @@ function makeTheme() {
       margin: settings.contentMaxWidth === false ? '0' : '0 auto',
       padding: '24px 32px 80px',
       caretColor: settings.foreground,
-      minHeight: '100%'
+      minHeight: '100%',
+      backgroundColor: '#FFFFFF'
     },
     '.cm-scroller::-webkit-scrollbar': { width: '10px', height: '10px' },
     '.cm-scroller::-webkit-scrollbar-thumb': { background: '#D6D6CF', borderRadius: '5px' },
@@ -1191,7 +1193,12 @@ function makeTheme() {
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
       backgroundColor: 'rgba(30,136,229,.22)'
     }
-  }, { dark: false });
+  };
+  // 斑马纹：偶数行浅底，便于分行
+  if (settings.zebra) {
+    spec['.cm-line:nth-child(even)'] = { backgroundColor: 'rgba(0,0,0,.045)' };
+  }
+  return EditorView.theme(spec, { dark: false });
 }
 
 // ---------------------------------------------------------------- 保存
@@ -1853,6 +1860,9 @@ function restoreScroll(id) {
 function applySettings(s) {
   if (!s) return;
   settings = Object.assign({}, settings, s);
+  document.body.style.background = settings.background || '';
+  const sideEl = document.getElementById('side');
+  if (sideEl) sideEl.style.background = settings.background || '';
   ensureCustomFont();
   refreshTheme();
 }
@@ -2567,9 +2577,9 @@ function showNoteMenu(n, kind, x, y) {
   hideMarkMenu();
   var items;
   if (kind === 'arch') {
-    items = [['restore', '恢复到最近'], ['delete', '删除', 'danger']];
+    items = [['rename', '重命名'], ['restore', '恢复到最近'], ['delete', '删除', 'danger']];
   } else {
-    items = [[n.pin ? 'unpin' : 'pin', n.pin ? '取消置顶' : '置顶'], ['archive', '归档'], ['delete', '删除', 'danger']];
+    items = [['rename', '重命名'], [n.pin ? 'unpin' : 'pin', n.pin ? '取消置顶' : '置顶'], ['archive', '归档'], ['delete', '删除', 'danger']];
   }
   items.push(['batch', '批量选择…']);
 
@@ -2587,6 +2597,10 @@ function showNoteMenu(n, kind, x, y) {
       if (it[0] === 'batch') {
         setBatchMode(true);
         if (!noteSel[n.p]) { noteSel[n.p] = true; renderNoteList(); }
+        return;
+      }
+      if (it[0] === 'rename') {
+        post({ type: 'renameNote', path: n.p });
         return;
       }
       noteAction(it[0], [n.p]);
