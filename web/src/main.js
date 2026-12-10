@@ -1143,7 +1143,8 @@ function makeTheme() {
       color: settings.foreground
     },
     '.cm-gutters': {
-      backgroundColor: 'transparent',
+      // 折叠槽跟着正文底色走，否则会漏出一条背景色的窄缝
+      backgroundColor: settings.background || '#FFFFFF',
       border: 'none',
       color: 'rgba(0,0,0,.38)'
     },
@@ -1164,7 +1165,8 @@ function makeTheme() {
       padding: '24px 32px 80px',
       caretColor: settings.foreground,
       minHeight: '100%',
-      backgroundColor: '#FFFFFF'
+      // 正文纸页直接用「查看 → 背景色」选的颜色，选什么就看到什么
+      backgroundColor: settings.background || '#FFFFFF'
     },
     '.cm-scroller::-webkit-scrollbar': { width: '10px', height: '10px' },
     '.cm-scroller::-webkit-scrollbar-thumb': { background: '#D6D6CF', borderRadius: '5px' },
