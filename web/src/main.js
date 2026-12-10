@@ -1195,8 +1195,10 @@ function makeTheme() {
     // 会被不透明底色盖住（表现为拖选看不到高亮、光标消失）。把它们抬到正文之上。
     '.cm-selectionLayer, .cm-cursorLayer': { zIndex: '2 !important', pointerEvents: 'none' },
     '.cm-cursor, .cm-dropCursor': { borderLeftColor: settings.foreground },
-    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
-      backgroundColor: 'rgba(30,136,229,.22)'
+    // 选区层现在在文字之上，底色必须半透明，否则会像色块一样把字盖住。
+    // CM6 自带的是不透明 #d7d4f0，用 !important 压掉。
+    '.cm-selectionLayer .cm-selectionBackground': {
+      backgroundColor: 'rgba(30,136,229,.22) !important'
     }
   };
   // 斑马纹：偶数行浅底，便于分行
