@@ -95,6 +95,9 @@ let lastImgLine = -1;
 
 const IMG_RE = /!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]|!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
+const VIDEO_EXT_RE = /\.(mp4|mov|m4v|webm|avi|mkv|mpg|mpeg|ts)$/i;
+function isVideoRef(rel) { return VIDEO_EXT_RE.test(rel || ''); }
+
 function resolveSrc(p) {
   if (/^(https?:|data:|blob:)/i.test(p)) return p;
   p = p.replace(/\\/g, '/').replace(/^\.?\//, '');
@@ -113,7 +116,7 @@ class GalleryWidget extends WidgetType {
     if (other.items.length !== this.items.length) return false;
     for (let i = 0; i < this.items.length; i++) {
       const a = this.items[i], b = other.items[i];
-      if (a.src !== b.src || a.rel !== b.rel || a.w !== b.w || a.h !== b.h) return false;
+      if (a.src !== b.src || a.rel !== b.rel || a.w !== b.w || a.h !== b.h || a.kind !== b.kind) return false;
     }
     return true;
   }
@@ -131,9 +134,15 @@ class GalleryWidget extends WidgetType {
     // 点图片 = 把光标放进这一行，源码立刻露出来，方便改宽度。
     // 注意要在 click（按下再抬起）之后才动手：如果一按下就把这块藏起来，
     // 浏览器剩下的按下/拖拽序列会被打断，画面可能整块冻住不重画。
-    wrap.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    wrap.addEventListener('mousedown', function (e) {
+      // 视频控件自己要接收按下动作，别拦
+      if (e.target && e.target.closest && e.target.closest('video')) return;
+      e.preventDefault();
+    });
     wrap.addEventListener('click', function (e) {
       e.preventDefault();
+      // 视频播放器控件不劫持：点播放 / 进度条都交给原生控件
+      if (e.target && e.target.closest && e.target.closest('video')) return;
       // 点在图身上是「看大图」，点块的空白处把整行源码选中，
       // 这样按一下 Delete / 退格就是整行连图一起删，不会删一半留一行残字。
       const t = e.target;
@@ -174,6 +183,7 @@ class GalleryWidget extends WidgetType {
     cp.className = 'cm-image-copy';
     cp.textContent = '复制';
     cp.title = '复制这张图片到剪贴板';
+    if (its[0] && its[0].kind === 'video') cp.style.display = 'none';
     cp.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
     cp.addEventListener('click', function (e) {
       e.preventDefault();
@@ -198,6 +208,23 @@ class GalleryWidget extends WidgetType {
     wrap.addEventListener('dragstart', function (e) { e.preventDefault(); });
 
     for (const it of this.items) {
+      // 视频：直接用附件目录映射出来的 URL 流式播放，不走图片那套 base64 预取
+      if (it.kind === 'video') {
+        const vid = document.createElement('video');
+        vid.controls = true;
+        vid.preload = 'metadata';
+        vid.playsInline = true;
+        vid.draggable = false;
+        vid.src = it.src;
+        vid.addEventListener('error', function () {
+          const ph = document.createElement('div');
+          ph.className = 'cm-image-missing';
+          ph.textContent = '[视频未找到] ' + decodeURIComponent(it.src);
+          vid.replaceWith(ph);
+        });
+        wrap.appendChild(vid);
+        continue;
+      }
       const img = document.createElement('img');
       // 不设 loading=lazy：编辑器本身只渲染视口附近的块，再懒加载等于白白多等一拍
       img.draggable = false;
@@ -386,6 +413,7 @@ function parseImageLine(text) {
     items.push({
       src: resolveSrc(rawPath),
       rel: rawPath.replace(/^\.?\//, ''),
+      kind: isVideoRef(rawPath) ? 'video' : 'image',
       w: w,
       h: h,
       s: m.index,
@@ -1982,6 +2010,7 @@ function requestPrefetch(text) {
     const raw = (m[1] || m[3] || '').trim();
     if (!raw) continue;
     if (/^(https?:|data:|blob:)/i.test(raw)) continue;   // 外链不预取
+    if (isVideoRef(raw)) continue;                         // 视频走 URL 流式播放，不进图片预取
     const rel = raw.replace(/^\.?\//, '');
     if (seen.has(rel)) continue;
     seen.add(rel);

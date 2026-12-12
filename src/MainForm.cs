@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -2934,6 +2935,52 @@ public sealed class MainForm : Form
         return "attachments/" + name;
     }
 
+    /// <summary>支持粘贴 / 播放的视频扩展名（小写，不带点）。</summary>
+    private static readonly HashSet<string> VideoExts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mp4", "mov", "m4v", "webm", "avi", "mkv", "mpg", "mpeg", "ts"
+    };
+
+    private static bool IsVideoFile(string path)
+    {
+        var ext = Path.GetExtension(path).TrimStart('.');
+        return VideoExts.Contains(ext);
+    }
+
+    /// <summary>
+    /// 把剪贴板里复制过来的视频文件复制进「笔记同目录 / attachments」，
+    /// 重名自动加序号，返回页面可用的相对路径。返回 null 表示当前笔记还没保存。
+    /// </summary>
+    private string? SaveVideoToAttachments(string sourcePath)
+    {
+        if (_filePath is null) return null;
+
+        var dir = Path.Combine(Path.GetDirectoryName(_filePath)!, "attachments");
+        Directory.CreateDirectory(dir);
+
+        var ext = Path.GetExtension(sourcePath).TrimStart('.').ToLowerInvariant();
+        if (string.IsNullOrEmpty(ext)) ext = "mp4";
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        var name = $"视频-{stamp}.{ext}";
+        var full = Path.Combine(dir, name);
+        var n = 2;
+        while (File.Exists(full))
+        {
+            name = $"视频-{stamp}-{n}.{ext}";
+            full = Path.Combine(dir, name);
+            n++;
+        }
+
+        File.Copy(sourcePath, full, true);
+        var len = new FileInfo(full).Length;
+        Log($"视频已落盘 {full}（{len} 字节）");
+
+        // 落盘的目录必须和页面取视频的映射目录一致，否则页面会 404
+        MapNotesDir(Path.GetDirectoryName(_filePath)!);
+
+        return "attachments/" + name;
+    }
+
     /// <summary>
     /// 页面按 URL 取图失败时走这条路：直接读磁盘文件，转成内联数据回传，
     /// 绕开虚拟主机映射带来的各种路径问题（中文、云盘、盘符）。
@@ -2997,6 +3044,26 @@ public sealed class MainForm : Form
             }
 
             // 先读成内存里的一份，避免剪贴板一直锁着原文件
+            if (IsVideoFile(full))
+            {
+                // 视频没法位图复制：把附件原文件本身放进剪贴板，粘到资源管理器 / 聊天框就是一个视频文件
+                var drop = new StringCollection { full };
+                for (var i = 0; i < 5; i++)
+                {
+                    try
+                    {
+                        Clipboard.SetFileDropList(drop);
+                        Log("复制视频文件: " + full);
+                        return;
+                    }
+                    catch (System.Runtime.InteropServices.ExternalException)
+                    {
+                        Thread.Sleep(60);
+                    }
+                }
+                Log("复制视频: 剪贴板被别的程序占着，没复制成功 " + rel);
+                return;
+            }
             using var src = Image.FromFile(full);
             var bmp = new Bitmap(src.Width, src.Height);
             using (var g = Graphics.FromImage(bmp))
@@ -3047,7 +3114,13 @@ public sealed class MainForm : Form
                 ".gif" => "GIF 图片|*.gif",
                 ".bmp" => "BMP 图片|*.bmp",
                 ".webp" => "WebP 图片|*.webp",
-                _ => "PNG 图片|*.png"
+                ".mp4" => "视频 (MP4)|*.mp4",
+                ".mov" => "视频 (MOV)|*.mov",
+                ".m4v" => "视频 (M4V)|*.m4v",
+                ".webm" => "视频 (WebM)|*.webm",
+                ".avi" => "视频 (AVI)|*.avi",
+                ".mkv" => "视频 (MKV)|*.mkv",
+                _ => IsVideoFile(full) ? "视频文件|*.mp4;*.mov;*.m4v;*.webm;*.avi;*.mkv" : "PNG 图片|*.png"
             };
             filter += "|所有文件|*.*";
 
@@ -3269,6 +3342,21 @@ public sealed class MainForm : Form
                 Log($"[pasteNative] 落盘完成 {sw.ElapsedMilliseconds}ms");
                 SendInsertImageRef(rel, false);
                 Log($"[pasteNative] 已回插 {sw.ElapsedMilliseconds}ms");
+                return;
+            }
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList();
+                foreach (string? f in files)
+                {
+                    if (string.IsNullOrWhiteSpace(f) || !File.Exists(f)) continue;
+                    if (!IsVideoFile(f)) continue;
+                    if (!await EnsureActiveNoteFileAsync()) return;
+                    var rel = SaveVideoToAttachments(f);
+                    if (rel is null) return;
+                    SendInsertImageRef(rel, false);
+                    Log($"[pasteNative] 视频已回插 {rel}");
+                }
                 return;
             }
             if (Clipboard.ContainsText())
