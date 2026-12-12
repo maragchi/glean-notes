@@ -1767,6 +1767,9 @@ function buildExtensions(initialMarks) {
       { key: 'Enter', run: function () { return wikiKey('enter'); } },
       // 呼出笔记列表。WebView2 会吞掉窗体菜单的快捷键，所以在这里接一手
       { key: 'Mod-l', run: function () { post({ type: 'showNoteList' }); return true; } },
+      // Ctrl+V：和右键菜单「粘贴」一样交给宿主读系统剪贴板（图片 / 复制过来的文件 / 文字），
+      // 否则网页 paste 事件只认图片，从资源管理器复制的视频文件会被直接忽略
+      { key: 'Mod-v', run: function () { pasteFromClipboard(); return true; } },
       { key: 'Mod-s', run: function () { sendSave(); return true; } },
       { key: 'Mod-n', run: function () { post({ type: 'newNote' }); return true; } },
       { key: 'Mod-o', run: function () { post({ type: 'openDialog' }); return true; } },
@@ -2213,7 +2216,8 @@ document.addEventListener('paste', function (e) {
   if (!items) return;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (it.kind === 'file' && it.type && it.type.indexOf('image/') === 0) {
+    if (it.kind !== 'file') continue;
+    if (it.type && it.type.indexOf('image/') === 0) {
       e.preventDefault();
       const blob = it.getAsFile();
       _pasteT0 = performance.now();
@@ -2233,6 +2237,10 @@ document.addEventListener('paste', function (e) {
       reader.readAsDataURL(blob);
       return;
     }
+    // 非图片文件（视频等）：网页读不到真实路径，交给宿主直接读剪贴板文件列表
+    e.preventDefault();
+    post({ type: 'pasteNative' });
+    return;
   }
 });
 
