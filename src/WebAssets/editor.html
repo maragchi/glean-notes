@@ -571,25 +571,25 @@
   }
   .cm-image-wrap:hover .cm-image-save { opacity: 1; }
   .cm-image-save:hover { background: #2F6BFF; }
-  /* 图片块被选中：源码行被藏起来了，靠这圈蓝框告诉用户"选上了" */
+  /* 图片块被选中：源码行被藏起来了，靠这圈蓝框告诉用户"选上了"。
+     框贴在块内侧（offset -2px）：几块挨着选上时框不会挤在一起叠成一条粗蓝线。
+     块里不再盖蓝色底：图片本身就是内容，染色只会看不清。 */
   .cm-image-wrap.is-selected {
     outline: 2px solid #2F6BFF;
-    outline-offset: 3px;
-    border-radius: 4px;
+    outline-offset: -2px;
+    border-radius: 6px;
   }
-  .cm-image-wrap.is-selected::after {
-    content: "已选中";
-    position: absolute;
-    top: 14px;
-    left: 8px;
-    height: 20px;
-    padding: 0 8px;
-    border-radius: 10px;
-    background: #2F6BFF;
-    color: #fff;
-    font: 11px/20px "Microsoft YaHei", sans-serif;
-    pointer-events: none;
-    z-index: 4;
+  .cm-image-wrap.is-selected img,
+  .cm-image-wrap.is-selected video {
+    filter: none;
+  }
+  /* 浏览器给被选中的图片/视频默认铺一层高亮色，这里彻底去掉 */
+  .cm-image-wrap img::selection,
+  .cm-image-wrap video::selection,
+  .cm-image-wrap ::selection,
+  .cm-image-missing::selection {
+    background: transparent;
+    color: inherit;
   }
   .cm-image-missing {
     font: 13px/1.6 "Microsoft YaHei", sans-serif;
