@@ -2344,6 +2344,83 @@ public sealed class MainForm : Form
         SendJs("window.memo.insertLineAtCursor(" + JsonSerializer.Serialize(line, JsonOpts) + ", false);");
     }
 
+    /// <summary>笔记库根目录（设置里的笔记目录）。</summary>
+    private string NotesRoot() => Path.GetFullPath(NotesDir());
+
+    /// <summary>
+    /// 当前笔记是否落在笔记库内（含任意子目录，比如「归档」）。
+    /// 是的话附件统一放库根的 attachments，附件也按库根解析。
+    /// </summary>
+    private bool NoteInLibrary(out string noteDir, out string root)
+    {
+        root = NotesRoot();
+        noteDir = _filePath is not null
+            ? Path.GetFullPath(Path.GetDirectoryName(_filePath)!)
+            : root;
+
+        if (!Directory.Exists(noteDir)) return false;
+
+        var guard = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return (noteDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
+            .StartsWith(guard, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 附件该放哪：库内笔记统一放库根 attachments（归档后不会跟着笔记漂流丢图），
+    /// 库外笔记仍然放笔记同目录。
+    /// </summary>
+    private string AttachmentsDir()
+    {
+        if (_filePath is null) return "";
+        return NoteInLibrary(out var noteDir, out var root)
+            ? Path.Combine(root, "attachments")
+            : Path.Combine(noteDir, "attachments");
+    }
+
+    /// <summary>
+    /// 把页面给的相对路径解析成磁盘上的真实文件。
+    /// 先看笔记同目录，再逐级往上找到库根——归档到子目录后，引用写的还是 attachments/xxx。
+    /// 每一步都要求结果落在这一级目录之内，挡住 ../ 越界。
+    /// </summary>
+    private string? ResolveAttachment(string rel)
+    {
+        if (_filePath is null || string.IsNullOrEmpty(rel)) return null;
+
+        var noteDir = Path.GetFullPath(Path.GetDirectoryName(_filePath)!);
+        NoteInLibrary(out _, out var root);
+        var rootFull = Path.GetFullPath(root);
+
+        var dirs = new List<string> { noteDir };
+        var cur = noteDir;
+        while (!string.Equals(cur, rootFull, StringComparison.OrdinalIgnoreCase))
+        {
+            var up = Path.GetDirectoryName(cur);
+            if (string.IsNullOrEmpty(up) || up.Length >= cur.Length) break;
+            cur = up;
+            dirs.Add(cur);
+            if (dirs.Count > 8) break;   // 库外深目录不必一直往上翻
+        }
+
+        var tail = rel.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+        foreach (var baseDir in dirs)
+        {
+            string full;
+            try
+            {
+                full = Path.GetFullPath(Path.Combine(baseDir, tail));
+            }
+            catch
+            {
+                continue;
+            }
+
+            var guard = baseDir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(guard, StringComparison.OrdinalIgnoreCase)) continue;
+            if (File.Exists(full)) return full;
+        }
+        return null;
+    }
+
     private void MapNotesDir(string dir)
     {
         try
@@ -2356,7 +2433,17 @@ public sealed class MainForm : Form
         }
 
         // 诊断钩子已移除：正常运行时永远使用真实目录
+        // 笔记在库内时映射到库根：归档笔记引用写的还是 attachments/xxx，映射到笔记目录会 404
         var mapTo = dir;
+        if (_filePath is not null &&
+            string.Equals(
+                Path.GetFullPath(Path.GetDirectoryName(_filePath)!),
+                Path.GetFullPath(dir),
+                StringComparison.OrdinalIgnoreCase) &&
+            NoteInLibrary(out _, out var root))
+        {
+            mapTo = root;
+        }
 
         try
         {
@@ -2904,14 +2991,15 @@ public sealed class MainForm : Form
     }
 
     /// <summary>
-    /// 把图片字节写进「笔记同目录 / attachments」，重名自动加序号，返回页面可用的相对路径。
+    /// 把图片字节写进附件目录（库内笔记 = 笔记库根 / attachments），
+    /// 重名自动加序号，返回页面可用的相对路径。
     /// 返回 null 表示当前笔记还没保存、没有落脚点。
     /// </summary>
     private string? SaveImageToAttachments(byte[] bytes, string ext)
     {
         if (_filePath is null) return null;
 
-        var dir = Path.Combine(Path.GetDirectoryName(_filePath)!, "attachments");
+        var dir = AttachmentsDir();
         Directory.CreateDirectory(dir);
 
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
@@ -2955,7 +3043,7 @@ public sealed class MainForm : Form
     {
         if (_filePath is null) return null;
 
-        var dir = Path.Combine(Path.GetDirectoryName(_filePath)!, "attachments");
+        var dir = AttachmentsDir();
         Directory.CreateDirectory(dir);
 
         var ext = Path.GetExtension(sourcePath).TrimStart('.').ToLowerInvariant();
@@ -2996,14 +3084,10 @@ public sealed class MainForm : Form
 
         try
         {
-            var noteDir = Path.GetFullPath(Path.GetDirectoryName(_filePath)!);
-            var full = Path.GetFullPath(Path.Combine(
-                noteDir, rel.Replace('/', Path.DirectorySeparatorChar)));
-
-            // 只允许读取笔记目录内部的文件，挡住 ../ 越界
-            if (!full.StartsWith(noteDir, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            var full = ResolveAttachment(rel);
+            if (full is null || !File.Exists(full))
             {
-                Log($"needImage: 不在笔记目录内或不存在 {full}");
+                Log($"needImage: 找不到附件 {rel}");
                 SendImageFail(rel);
                 return;
             }
@@ -3033,10 +3117,7 @@ public sealed class MainForm : Form
         try
         {
             var rel2 = rel.Replace('/', Path.DirectorySeparatorChar);
-            var cands = new List<string> { Path.Combine(NotesDir(), rel2) };
-            if (_filePath is not null)
-                cands.Add(Path.Combine(Path.GetDirectoryName(_filePath)!, rel2));
-            var full = cands.FirstOrDefault(File.Exists);
+            var full = ResolveAttachment(rel2);
             if (full is null)
             {
                 Log("复制图片: 找不到文件 " + rel);
@@ -3096,10 +3177,7 @@ public sealed class MainForm : Form
         try
         {
             var rel2 = rel.Replace('/', Path.DirectorySeparatorChar);
-            var cands = new List<string> { Path.Combine(NotesDir(), rel2) };
-            if (_filePath is not null)
-                cands.Add(Path.Combine(Path.GetDirectoryName(_filePath)!, rel2));
-            var full = cands.FirstOrDefault(File.Exists);
+            var full = ResolveAttachment(rel2);
             if (full is null)
             {
                 Log("另存为: 找不到文件 " + rel);
@@ -3167,7 +3245,6 @@ public sealed class MainForm : Form
 
         try
         {
-            var noteDir = Path.GetFullPath(Path.GetDirectoryName(_filePath)!);
             var paths = root.GetProperty("paths").EnumerateArray().ToArray();
             long total = 0;
             var count = 0;
@@ -3179,11 +3256,8 @@ public sealed class MainForm : Form
 
                 try
                 {
-                    var full = Path.GetFullPath(Path.Combine(
-                        noteDir, rel.Replace('/', Path.DirectorySeparatorChar)));
-
-                    if (!full.StartsWith(noteDir, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!File.Exists(full)) continue;
+                    var full = ResolveAttachment(rel);
+                    if (full is null || !File.Exists(full)) continue;
 
                     var len = new FileInfo(full).Length;
                     if (len > 1024 * 1024) continue;              // 单张超过 1MB 就不预取
