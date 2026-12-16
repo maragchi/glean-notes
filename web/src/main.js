@@ -105,14 +105,78 @@ function resolveSrc(p) {
   return (window.__baseUrl || '') + parts.join('/');
 }
 
+/// 造一个能显示的元素：视频走附件 URL 流式播放，图片走 base64 预取 / 缓存。
+function makeMediaEl(it) {
+  if (it.kind === 'video') {
+    const vid = document.createElement('video');
+    vid.controls = true;
+    vid.preload = 'metadata';
+    vid.playsInline = true;
+    vid.draggable = false;
+    vid.src = it.src;
+    vid.addEventListener('error', function () {
+      const ph = document.createElement('div');
+      ph.className = 'cm-image-missing';
+      ph.textContent = '[视频未找到] ' + decodeURIComponent(it.src);
+      vid.replaceWith(ph);
+    });
+    return vid;
+  }
+
+  const img = document.createElement('img');
+  // 不设 loading=lazy：编辑器本身只渲染视口附近的块，再懒加载等于白白多等一拍
+  img.draggable = false;
+  img.alt = decodeURIComponent(it.src);
+  img.addEventListener('load', function () { pasteSay('imgLoad ' + it.rel); });
+  const cached = imgCache.get(it.rel);
+  if (cached) {
+    img.src = cached;
+  } else {
+    // 先挂上，等宿主把 dataURL 回来时就填给它（预取在路上时也能接住）
+    // 同一张图可能被好几行引用，所以这里存一个列表，别只记最后一个
+    let arr = pendingImgs.get(it.rel);
+    if (arr) {
+      arr.push(img);
+    } else {
+      pendingImgs.set(it.rel, [img]);
+    }
+    if (!requestedImgs.has(it.rel)) {
+      requestedImgs.add(it.rel);
+      post({ type: 'needImage', path: it.rel });
+    }
+  }
+  img.addEventListener('error', function () {
+    const el = this;
+    // 第一次失败：请宿主直接读磁盘文件、用内联数据兜底
+    if (!el.dataset.fallback) {
+      el.dataset.fallback = '1';
+      const c2 = imgCache.get(it.rel);
+      if (c2) { el.src = c2; return; }
+      let a2 = pendingImgs.get(it.rel);
+      if (a2) a2.push(el); else pendingImgs.set(it.rel, [el]);
+      requestedImgs.add(it.rel);
+      post({ type: 'needImage', path: it.rel });
+      return;
+    }
+    // 兜底也失败，才显示未找到
+    const ph = document.createElement('div');
+    ph.className = 'cm-image-missing';
+    ph.textContent = '[图片未找到] ' + decodeURIComponent(it.src);
+    el.replaceWith(ph);
+  });
+  return img;
+}
+
 class GalleryWidget extends WidgetType {
-  constructor(items, lineFrom) {
+  constructor(items, lineFrom, compact) {
     super();
     this.items = items;        // [{src, rel, w, h}]
     this.lineFrom = lineFrom;  // 该行起点，点击图片时把光标送进去
+    this.compact = !!compact;  // 图片多的笔记：单张也按缩略图显示
   }
   eq(other) {
     if (other.lineFrom !== this.lineFrom) return false;
+    if (!!other.compact !== this.compact) return false;
     if (other.items.length !== this.items.length) return false;
     for (let i = 0; i < this.items.length; i++) {
       const a = this.items[i], b = other.items[i];
@@ -120,10 +184,10 @@ class GalleryWidget extends WidgetType {
     }
     return true;
   }
-  get estimatedHeight() { return 260; }
+  get estimatedHeight() { return this.compact ? 200 : 260; }
   toDOM() {
     const wrap = document.createElement('div');
-    wrap.className = 'cm-image-wrap';
+    wrap.className = 'cm-image-wrap' + (this.compact ? ' cm-img-compact' : '');
     const lineFrom = this.lineFrom;
     const its = this.items;
     wrap.dataset.lineFrom = String(lineFrom);
@@ -208,70 +272,133 @@ class GalleryWidget extends WidgetType {
     wrap.addEventListener('dragstart', function (e) { e.preventDefault(); });
 
     for (const it of this.items) {
-      // 视频：直接用附件目录映射出来的 URL 流式播放，不走图片那套 base64 预取
-      if (it.kind === 'video') {
-        const vid = document.createElement('video');
-        vid.controls = true;
-        vid.preload = 'metadata';
-        vid.playsInline = true;
-        vid.draggable = false;
-        vid.src = it.src;
-        vid.addEventListener('error', function () {
-          const ph = document.createElement('div');
-          ph.className = 'cm-image-missing';
-          ph.textContent = '[视频未找到] ' + decodeURIComponent(it.src);
-          vid.replaceWith(ph);
-        });
-        wrap.appendChild(vid);
-        continue;
-      }
-      const img = document.createElement('img');
-      // 不设 loading=lazy：编辑器本身只渲染视口附近的块，再懒加载等于白白多等一拍
-      img.draggable = false;
-      img.alt = decodeURIComponent(it.src);
-      img.addEventListener('load', function () { pasteSay('imgLoad ' + it.rel); });
-      const cached = imgCache.get(it.rel);
-      if (cached) {
-        img.src = cached;
-      } else {
-        // 先挂上，等宿主把 dataURL 回来时就填给它（预取在路上时也能接住）
-        // 同一张图可能被好几行引用，所以这里存一个列表，别只记最后一个
-        let arr = pendingImgs.get(it.rel);
-        if (arr) {
-          arr.push(img);
-        } else {
-          pendingImgs.set(it.rel, [img]);
-        }
-        if (!requestedImgs.has(it.rel)) {
-          requestedImgs.add(it.rel);
-          post({ type: 'needImage', path: it.rel });
-        }
-      }
-      img.addEventListener('error', function () {
-        const el = this;
-        // 第一次失败：请宿主直接读磁盘文件、用内联数据兜底
-        if (!el.dataset.fallback) {
-          el.dataset.fallback = '1';
-          const c2 = imgCache.get(it.rel);
-          if (c2) { el.src = c2; return; }
-          let a2 = pendingImgs.get(it.rel);
-          if (a2) a2.push(el); else pendingImgs.set(it.rel, [el]);
-          requestedImgs.add(it.rel);
-          post({ type: 'needImage', path: it.rel });
-          return;
-        }
-        // 兜底也失败，才显示未找到
-        const ph = document.createElement('div');
-        ph.className = 'cm-image-missing';
-        ph.textContent = '[图片未找到] ' + decodeURIComponent(it.src);
-        el.replaceWith(ph);
-      });
-      wrap.appendChild(img);
+      wrap.appendChild(makeMediaEl(it));
     }
     return wrap;
   }
   // 事件全部由上面的 mousedown 自己处理，不再交给编辑器（否则它会把光标挪到相邻行，
   // 出现「点一下变文字、随后又弹回图片」的来回跳）
+  ignoreEvent() { return true; }
+}
+
+// ---------------------------------------------------------------- 图片多的笔记：缩略图网格
+// 一篇笔记里图超过 5 张时，连续的多张图不再一张占一屏，而是并成 3 列缩略图，
+// 纵向长度直接缩到三分之一。点任意一张仍然是大图预览。
+
+class ImageGridWidget extends WidgetType {
+  constructor(items, lineFrom, from, to) {
+    super();
+    this.items = items;     // [{src, rel, kind, lineFrom}]
+    this.lineFrom = lineFrom;
+    this.from = from;       // 这一组在文档里的整段范围（点空白处整段选中）
+    this.to = to;
+  }
+  eq(other) {
+    if (other.from !== this.from || other.to !== this.to) return false;
+    if (other.items.length !== this.items.length) return false;
+    for (let i = 0; i < this.items.length; i++) {
+      const a = this.items[i], b = other.items[i];
+      if (a.src !== b.src || a.rel !== b.rel || a.kind !== b.kind || a.lineFrom !== b.lineFrom) return false;
+    }
+    return true;
+  }
+  get estimatedHeight() { return 40 + Math.ceil(this.items.length / this.cols) * 170; }
+  get cols() { return Math.min(3, this.items.length); }
+  toDOM() {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-image-wrap cm-img-grid';
+    // 只有两张时就摆两列，别在右边留一条空白
+    wrap.style.gridTemplateColumns = 'repeat(' + this.cols + ', minmax(0, 1fr))';
+    const from = this.from, to = this.to;
+    wrap.dataset.from = String(from);
+    wrap.dataset.to = String(to);
+    wrap.dataset.lineFrom = String(from);
+
+    wrap.addEventListener('mousedown', function (e) {
+      // 视频控件自己要接收按下动作，别拦
+      if (e.target && e.target.closest && e.target.closest('video')) return;
+      e.preventDefault();
+    });
+    wrap.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    wrap.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (e.target && e.target.closest && e.target.closest('video')) return;
+      if (e.target && e.target.closest && e.target.closest('.cm-img-tools')) return;
+      const t = e.target;
+      if (t && t.tagName === 'IMG' && t.src) {
+        const lf = parseInt(t.dataset.lineFrom || '', 10);
+        lastImgLine = isFinite(lf) ? lf : from;
+        openPreview(t.src);
+        return;
+      }
+      if (view) {
+        view.dispatch({ selection: { anchor: from, head: to } });
+        view.focus();
+      }
+    });
+
+    for (const it of this.items) {
+      const cell = document.createElement('div');
+      cell.className = 'cm-img-cell';
+
+      const el = makeMediaEl(it);
+      if (el.tagName === 'IMG') el.dataset.lineFrom = String(it.lineFrom);
+      cell.appendChild(el);
+
+      const tools = document.createElement('div');
+      tools.className = 'cm-img-tools';
+
+      if (it.kind !== 'video') {
+        const cp = document.createElement('div');
+        cp.className = 'cm-tool-copy';
+        cp.textContent = '复';
+        cp.title = '复制这张图片';
+        cp.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+        cp.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          post({ type: 'copyImage', path: it.rel });
+        });
+        tools.appendChild(cp);
+      }
+
+      const sv = document.createElement('div');
+      sv.className = 'cm-tool-save';
+      sv.textContent = '存';
+      sv.title = '把这张另存到电脑里';
+      sv.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+      sv.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        post({ type: 'saveImage', path: it.rel });
+      });
+      tools.appendChild(sv);
+
+      // 删这一张 = 删掉它所在的源码行（连换行一起，不留空行）
+      const dl = document.createElement('div');
+      dl.className = 'cm-tool-del';
+      dl.textContent = '×';
+      dl.title = '删除这张图片（源码行一起删掉）';
+      dl.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+      dl.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!view) return;
+        const line = view.state.doc.lineAt(Math.min(it.lineFrom, view.state.doc.length));
+        const stop = line.to < view.state.doc.length ? line.to + 1 : line.to;
+        view.dispatch({
+          changes: { from: line.from, to: stop, insert: '' },
+          selection: { anchor: Math.min(line.from, view.state.doc.length) }
+        });
+        view.focus();
+      });
+      tools.appendChild(dl);
+
+      cell.appendChild(tools);
+      wrap.appendChild(cell);
+    }
+    return wrap;
+  }
   ignoreEvent() { return true; }
 }
 
@@ -459,24 +586,69 @@ function scanRows(doc) {
 /// 引用在行首：图片块放在行前（源码行被压平，所以就是原位）。
 /// 引用前面有文字（粘贴最容易粘成这样）：图片块放到行尾，显示在那句文字下面，
 /// 免得图片凭空跑到句子上面去。
+/// 一篇笔记里图片超过这么多张，就改成缩略图网格排列，免得一路滚到底。
+const IMG_GRID_THRESHOLD = 5;
+
 function buildFrom(rows, state) {
   const ranges = [];
 
+  let total = 0;
   for (const r of rows) {
-    const leadText = (r.before || '').trim() !== '';
+    for (const it of r.items) if (it.kind !== 'video') total++;
+  }
+  const compact = total > IMG_GRID_THRESHOLD;
+
+  // 先分组：紧挨着的、整行只有引用的图片行并成一组，交给网格一次画完
+  const groups = [];
+  for (const r of rows) {
+    const ln = state.doc.lineAt(r.from).number;
+    const g = groups[groups.length - 1];
+    const canMerge = compact && g && g.onlyRefs && r.onlyRefs &&
+      (g.before || '').trim() === '' && (g.rest || '') === '' && g.lastLine === ln - 1;
+    if (canMerge) {
+      for (const it of r.items) {
+        g.items.push(Object.assign({}, it, { lineFrom: r.from + r.indent }));
+      }
+      g.to = r.to;
+      g.lastLine = ln;
+      continue;
+    }
+    groups.push({
+      from: r.from,
+      to: r.to,
+      indent: r.indent,
+      items: r.items.map(function (it) { return Object.assign({}, it, { lineFrom: r.from + r.indent }); }),
+      rest: r.rest,
+      onlyRefs: r.onlyRefs,
+      before: r.before,
+      lastLine: ln
+    });
+  }
+
+  for (const g of groups) {
+    // 多张图挤在一块：做成缩略图网格（整段源码被替换成一个块）
+    if (compact && g.items.length > 1) {
+      ranges.push(Decoration.replace({
+        widget: new ImageGridWidget(g.items, g.from + g.indent, g.from, g.to),
+        block: true
+      }).range(g.from, g.to));
+      continue;
+    }
+
+    const leadText = (g.before || '').trim() !== '';
     ranges.push(Decoration.widget({
-      widget: new GalleryWidget(r.items, r.from + r.indent),
+      widget: new GalleryWidget(g.items, g.from + g.indent, compact),
       block: true,
       side: leadText ? 1 : -1
-    }).range(leadText ? r.to : r.from));
+    }).range(leadText ? g.to : g.from));
 
-    if (r.onlyRefs) {
+    if (g.onlyRefs) {
       // 整行只有引用：连行带路径一起压平，只留图片
-      ranges.push(Decoration.line({ class: 'cm-img-src' }).range(r.from));
+      ranges.push(Decoration.line({ class: 'cm-img-src' }).range(g.from));
     } else {
       // 前后还有文字：只藏掉引用本身，文字照常显示
-      for (const it of r.items) {
-        ranges.push(Decoration.replace({}).range(r.from + it.s, r.from + it.e));
+      for (const it of g.items) {
+        ranges.push(Decoration.replace({}).range(g.from + it.s, g.from + it.e));
       }
     }
   }
@@ -1500,6 +1672,13 @@ function syncImageSelection(v) {
   var hasSel = sel.from !== sel.to;
   for (var i = 0; i < wraps.length; i++) {
     var w = wraps[i];
+    // 网格块记的是整段范围，单图块只记行首
+    var rf = parseInt(w.dataset.from, 10);
+    var rt = parseInt(w.dataset.to, 10);
+    if (isFinite(rf) && isFinite(rt)) {
+      w.classList.toggle('is-selected', hasSel && sel.from <= rt && sel.to >= rf);
+      continue;
+    }
     var lf = parseInt(w.dataset.lineFrom, 10);
     if (!isFinite(lf) || lf < 0 || lf > v.state.doc.length) {
       w.classList.remove('is-selected');

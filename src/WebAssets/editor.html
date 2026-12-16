@@ -601,6 +601,75 @@
     display: inline-block;
   }
 
+  /* 图片多的笔记（超过 5 张）：单张也收成缩略图，居中放，不再一张占一屏 */
+  .cm-image-wrap.cm-img-compact img {
+    width: 46%;
+    margin: 0 auto;
+  }
+  .cm-image-wrap.cm-img-compact video {
+    max-height: 240px;
+  }
+
+  /* 多张图挤在一起：3 列缩略图网格 */
+  .cm-img-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+    padding: 4px 0 10px 0;
+  }
+  .cm-img-grid .cm-img-cell {
+    position: relative;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #F3F2F0;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+  }
+  .cm-img-grid .cm-img-cell img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+    background: #FAFAF8;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .cm-img-grid .cm-img-cell video {
+    display: block;
+    width: 100%;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .cm-img-grid .cm-img-cell:hover img {
+    outline: 2px solid #2F6BFF;
+    outline-offset: -2px;
+  }
+  .cm-img-grid .cm-img-tools {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: none;
+    gap: 3px;
+    z-index: 3;
+  }
+  .cm-img-grid .cm-img-cell:hover .cm-img-tools { display: flex; }
+  .cm-img-grid .cm-img-tools > div {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .5);
+    color: #fff;
+    font: 11px/20px "Microsoft YaHei", sans-serif;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+  }
+  .cm-img-grid .cm-img-tools > .cm-tool-copy:hover,
+  .cm-img-grid .cm-img-tools > .cm-tool-save:hover { background: #2F6BFF; }
+  .cm-img-grid .cm-img-tools > .cm-tool-del:hover { background: #C42B1C; }
+
   #hud {
     position: fixed; right: 10px; bottom: 10px;
     font: 12px/1.4 "Microsoft YaHei", sans-serif;
