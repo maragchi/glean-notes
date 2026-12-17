@@ -764,8 +764,10 @@
     background: rgba(16, 16, 16, .66);
     border: 1px solid rgba(255, 255, 255, .6);
     box-shadow: 0 2px 14px rgba(0, 0, 0, .45);
-    color: #fff; text-align: center;
-    font: 600 34px/52px "Segoe UI Symbol", "Microsoft YaHei", sans-serif;
+    color: #fff;
+    /* 不用 line-height 居中：字体行高会让 ‹ 落在圆心偏下，改成 flex 居中 */
+    display: flex; align-items: center; justify-content: center;
+    font: 600 34px/1 "Segoe UI Symbol", "Microsoft YaHei", sans-serif;
     cursor: pointer; user-select: none;
     transition: background-color .12s ease;
   }
