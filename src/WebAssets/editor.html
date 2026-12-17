@@ -775,6 +775,9 @@
     fill: none; stroke: currentColor; stroke-width: 2.6;
     stroke-linecap: round; stroke-linejoin: round;
   }
+  /* 折线 ‹ 的视觉重量在竖臂一侧，几何居中看着会偏右，各往尖角方向让 2px 才是视觉居中 */
+  #lb-prev svg { transform: translateX(-2px); }
+  #lb-next svg { transform: translateX(2px); }
   #lb-prev { left: 20px; }
   #lb-next { right: 20px; }
   #lb-prev:hover, #lb-next:hover { background: rgba(12, 12, 12, .88); }
