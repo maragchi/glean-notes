@@ -572,16 +572,25 @@
   .cm-image-wrap:hover .cm-image-save { opacity: 1; }
   .cm-image-save:hover { background: #2F6BFF; }
   /* 图片块被选中：源码行被藏起来了，靠这圈蓝框告诉用户"选上了"。
-     框贴在块内侧（offset -2px）：几块挨着选上时框不会挤在一起叠成一条粗蓝线。
-     块里不再盖蓝色底：图片本身就是内容，染色只会看不清。 */
+     用覆盖层画框，不能用 outline——outline 画在自身内容下面，
+     网格里的每个格子（有自己的圆角和背景）会把框线盖掉一截。
+     覆盖层再设 pointer-events:none，不挡点击。 */
   .cm-image-wrap.is-selected {
-    outline: 2px solid #2F6BFF;
-    outline-offset: -2px;
+    outline: none;
     border-radius: 6px;
   }
-  .cm-image-wrap.is-selected img,
-  .cm-image-wrap.is-selected video {
-    filter: none;
+  .cm-image-wrap.is-selected::after {
+    content: "";
+    position: absolute;
+    /* 只圈住图片本身，跳过上下 padding */
+    inset: 6px 0 10px 0;
+    border: 2px solid #2F6BFF;
+    border-radius: 6px;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .cm-image-wrap.cm-img-grid.is-selected::after {
+    inset: 4px 0 10px 0;
   }
   /* 浏览器给被选中的图片/视频默认铺一层高亮色，这里彻底去掉 */
   .cm-image-wrap img::selection,
