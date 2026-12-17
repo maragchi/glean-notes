@@ -755,6 +755,31 @@
     font: 12px/1.6 "Microsoft YaHei", sans-serif;
     color: rgba(255, 255, 255, .5);
   }
+  /* 翻图箭头：同一篇笔记里的上一张 / 下一张 */
+  #lb-prev, #lb-next {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(255, 255, 255, .13);
+    color: #fff; text-align: center;
+    font: 400 30px/46px "Segoe UI Symbol", "Microsoft YaHei", sans-serif;
+    cursor: pointer; user-select: none;
+    transition: background-color .12s ease;
+  }
+  #lb-prev { left: 26px; }
+  #lb-next { right: 26px; }
+  #lb-prev:hover, #lb-next:hover { background: rgba(255, 255, 255, .3); }
+  #lb-count {
+    position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    padding: 2px 12px; border-radius: 11px;
+    background: rgba(255, 255, 255, .13);
+    color: rgba(255, 255, 255, .85);
+    font: 12px/20px "Microsoft YaHei", sans-serif;
+    pointer-events: none;
+  }
+  /* 只有一张图时不显示箭头和计数 */
+  #lightbox.single #lb-prev,
+  #lightbox.single #lb-next,
+  #lightbox.single #lb-count { display: none; }
 </style>
 </head>
 <body>
@@ -887,7 +912,10 @@
 </div>
 <div id="lightbox" hidden>
   <img id="lb-img" alt="">
-  <div id="lb-tip">滚轮缩放 · 拖动平移 · 双击切回原始大小 · 点击空白或 Esc 关闭</div>
+  <div id="lb-prev" title="上一张（←）">&#8249;</div>
+  <div id="lb-next" title="下一张（→）">&#8250;</div>
+  <div id="lb-count"></div>
+  <div id="lb-tip">滚轮缩放 · 拖动平移 · 双击切回原始大小 · ← → 换图 · 点击空白或 Esc 关闭</div>
 </div>
 <script>
   // JS 出错时把消息送回宿主，便于在 .log 里看到，而不是静默白屏

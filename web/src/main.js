@@ -92,6 +92,9 @@ const requestedImgs = new Set();
 const pasteQueue = [];
 // 最后点开的那张图所在的行起点；空选区按 Ctrl+C 时用它把图片引用放进剪贴板
 let lastImgLine = -1;
+// 大图预览里可以左右翻：这篇笔记的全部图片，以及当前看到第几张
+let lbList = [];
+let lbIdx = 0;
 
 const IMG_RE = /!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]|!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
@@ -127,6 +130,7 @@ function makeMediaEl(it) {
   // 不设 loading=lazy：编辑器本身只渲染视口附近的块，再懒加载等于白白多等一拍
   img.draggable = false;
   img.alt = decodeURIComponent(it.src);
+  img.dataset.rel = it.rel;    // 点开放大时用来在这篇笔记的图片序列里定位
   img.addEventListener('load', function () { pasteSay('imgLoad ' + it.rel); });
   const cached = imgCache.get(it.rel);
   if (cached) {
@@ -214,7 +218,7 @@ class GalleryWidget extends WidgetType {
         // 记住「最后点的这张图」：空选区按 Ctrl+C 时把它的引用行放进剪贴板，
         // 否则浏览器复制的是空内容，剪贴板里还是上一段旧文字。
         lastImgLine = lineFrom;
-        openPreview(t.src);
+        openPreview(t.src, t.dataset.rel);
         return;
       }
       if (view) {
@@ -328,7 +332,7 @@ class ImageGridWidget extends WidgetType {
       if (t && t.tagName === 'IMG' && t.src) {
         const lf = parseInt(t.dataset.lineFrom || '', 10);
         lastImgLine = isFinite(lf) ? lf : from;
-        openPreview(t.src);
+        openPreview(t.src, t.dataset.rel);
         return;
       }
       if (view) {
@@ -463,11 +467,39 @@ function ensureLightbox() {
     if (e.target === el) closePreview();
   });
 
+  // 左右箭头：翻这篇笔记里的上一张 / 下一张
+  var btnPrev = document.getElementById('lb-prev');
+  var btnNext = document.getElementById('lb-next');
+  if (btnPrev) {
+    btnPrev.addEventListener('click', function (e) {
+      e.stopPropagation();
+      previewGo(lbIdx - 1);
+    });
+  }
+  if (btnNext) {
+    btnNext.addEventListener('click', function (e) {
+      e.stopPropagation();
+      previewGo(lbIdx + 1);
+    });
+  }
+
   window.addEventListener('keydown', function (e) {
     if (!lb.open) return;
     if (e.key === 'Escape') {
       e.stopPropagation();
       closePreview();
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      previewGo(lbIdx - 1);
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      previewGo(lbIdx + 1);
     }
   }, true);
 
@@ -488,18 +520,104 @@ function fitPreview() {
   lb.apply();
 }
 
-function openPreview(src) {
+/// 扫出这篇笔记里所有图片（视频不算）的引用，按正文顺序排好，放大时用来左右翻。
+function buildPreviewList(rel) {
+  lbList = [];
+  if (!rel || !view) return 0;
+
+  try {
+    const rows = scanRows(view.state.doc);
+    for (const r of rows) {
+      for (const it of r.items) {
+        if (it.kind !== 'video') lbList.push(it.rel);
+      }
+    }
+  } catch (e) {
+    lbList = [];
+  }
+
+  // 只有一张就没得翻，直接当作单图预览
+  if (lbList.length < 2) {
+    lbList = [];
+    return 0;
+  }
+
+  const i = lbList.indexOf(rel);
+  return i < 0 ? 0 : i;
+}
+
+/// 显示序列里的第 i 张，首尾能绕回去。
+function previewGo(i) {
+  if (!lb || !lbList.length) return;
+
+  lbIdx = ((i % lbList.length) + lbList.length) % lbList.length;
+
+  const rel = lbList[lbIdx];
+  const cnt = document.getElementById('lb-count');
+  if (cnt) cnt.textContent = (lbIdx + 1) + ' / ' + lbList.length;
+
+  lb.x = 0;
+  lb.y = 0;
+  lb.apply();
+
+  lb.img.onload = function () { if (lb && lb.open) fitPreview(); };
+  // 直出失败先不处理：宿主会用内联数据兜底，回来后重新触发 load
+  lb.img.onerror = function () { };
+
+  // 先把这张预览图从所有「等数据」队列里摘掉：翻得快时上一张的 base64 回来
+  // 会把当前这张覆盖成上一张，看着就是翻错图
+  pendingImgs.forEach(function (list) {
+    const k = list.indexOf(lb.img);
+    if (k >= 0) list.splice(k, 1);
+  });
+
+  const cached = imgCache.get(rel);
+  if (cached) {
+    lb.img.src = cached;
+    if (lb.img.complete && lb.img.naturalWidth) fitPreview();
+    return;
+  }
+
+  // 先用附件地址顶着：虚拟主机能直出就直接出图
+  lb.img.src = resolveSrc(rel);
+  if (lb.img.complete && lb.img.naturalWidth) fitPreview();
+
+  // 同时挂进待收列表，宿主回 base64 后会自动替换 src
+  const arr = pendingImgs.get(rel);
+  if (arr) {
+    if (arr.indexOf(lb.img) < 0) arr.push(lb.img);
+  } else {
+    pendingImgs.set(rel, [lb.img]);
+  }
+  if (!requestedImgs.has(rel)) {
+    requestedImgs.add(rel);
+    post({ type: 'needImage', path: rel });
+  }
+}
+
+function openPreview(src, rel) {
   const L = ensureLightbox();
   if (!L || !src) return;
   L.el.hidden = false;
   L.open = true;
-  L.x = 0;
-  L.y = 0;
-  L.img.src = src;
   // 把焦点从编辑器挪走，免得看大图时按到的键还在往正文里打字
   if (view) view.contentDOM.blur();
+
+  const idx = buildPreviewList(rel);
+  const multi = lbList.length > 1;
+  L.el.classList.toggle('single', !multi);
+
+  if (multi) {
+    lbIdx = idx;
+    previewGo(lbIdx);
+    return;
+  }
+
+  L.x = 0;
+  L.y = 0;
+  L.img.onload = function () { if (lb && lb.open) fitPreview(); };
+  L.img.src = src;
   if (L.img.complete && L.img.naturalWidth) fitPreview();
-  else L.img.onload = function () { if (lb && lb.open) fitPreview(); };
   L.apply();
 }
 
