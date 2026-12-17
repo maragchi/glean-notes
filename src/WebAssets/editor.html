@@ -765,11 +765,15 @@
     border: 1px solid rgba(255, 255, 255, .6);
     box-shadow: 0 2px 14px rgba(0, 0, 0, .45);
     color: #fff;
-    /* 不用 line-height 居中：字体行高会让 ‹ 落在圆心偏下，改成 flex 居中 */
+    /* 箭头用 SVG 画，不用 ‹ › 字形：字形受字体度量影响，居中总会偏一点 */
     display: flex; align-items: center; justify-content: center;
-    font: 600 34px/1 "Segoe UI Symbol", "Microsoft YaHei", sans-serif;
     cursor: pointer; user-select: none;
     transition: background-color .12s ease;
+  }
+  #lb-prev svg, #lb-next svg {
+    display: block; width: 22px; height: 22px;
+    fill: none; stroke: currentColor; stroke-width: 2.6;
+    stroke-linecap: round; stroke-linejoin: round;
   }
   #lb-prev { left: 20px; }
   #lb-next { right: 20px; }
@@ -919,8 +923,8 @@
 </div>
 <div id="lightbox" hidden>
   <img id="lb-img" alt="">
-  <div id="lb-prev" title="上一张（←）">&#8249;</div>
-  <div id="lb-next" title="下一张（→）">&#8250;</div>
+  <div id="lb-prev" title="上一张（←）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4 L8 12 L16 20"/></svg></div>
+  <div id="lb-next" title="下一张（→）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 L16 12 L8 20"/></svg></div>
   <div id="lb-count"></div>
   <div id="lb-tip">滚轮缩放 · 拖动平移 · 双击切回原始大小 · ← → 换图 · 点击空白或 Esc 关闭</div>
 </div>
