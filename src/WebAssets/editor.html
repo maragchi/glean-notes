@@ -755,25 +755,30 @@
     font: 12px/1.6 "Microsoft YaHei", sans-serif;
     color: rgba(255, 255, 255, .5);
   }
-  /* 翻图箭头：同一篇笔记里的上一张 / 下一张 */
+  /* 翻图箭头：同一篇笔记里的上一张 / 下一张。
+     底色用深色而不是半透明白 —— 图纸多是白底，白圆压在白图上等于看不见 */
   #lb-prev, #lb-next {
     position: absolute; top: 50%; transform: translateY(-50%);
-    width: 48px; height: 48px; border-radius: 50%;
-    background: rgba(255, 255, 255, .13);
+    width: 54px; height: 54px; border-radius: 50%;
+    box-sizing: border-box;
+    background: rgba(16, 16, 16, .66);
+    border: 1px solid rgba(255, 255, 255, .6);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, .45);
     color: #fff; text-align: center;
-    font: 400 30px/46px "Segoe UI Symbol", "Microsoft YaHei", sans-serif;
+    font: 600 34px/52px "Segoe UI Symbol", "Microsoft YaHei", sans-serif;
     cursor: pointer; user-select: none;
     transition: background-color .12s ease;
   }
-  #lb-prev { left: 26px; }
-  #lb-next { right: 26px; }
-  #lb-prev:hover, #lb-next:hover { background: rgba(255, 255, 255, .3); }
+  #lb-prev { left: 20px; }
+  #lb-next { right: 20px; }
+  #lb-prev:hover, #lb-next:hover { background: rgba(12, 12, 12, .88); }
   #lb-count {
     position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
-    padding: 2px 12px; border-radius: 11px;
-    background: rgba(255, 255, 255, .13);
-    color: rgba(255, 255, 255, .85);
-    font: 12px/20px "Microsoft YaHei", sans-serif;
+    padding: 2px 12px; border-radius: 12px;
+    background: rgba(16, 16, 16, .66);
+    border: 1px solid rgba(255, 255, 255, .45);
+    color: #fff;
+    font: 600 12px/20px "Microsoft YaHei", sans-serif;
     pointer-events: none;
   }
   /* 只有一张图时不显示箭头和计数 */
